@@ -8,8 +8,7 @@ import SwiftUI
 /// stays fixed under the icon and the panel only grows or shrinks downward.
 @MainActor
 final class UsagePanel: NSPanel {
-    static let defaultWidth: CGFloat = 380
-    private var panelWidth: CGFloat = defaultWidth
+    static let width: CGFloat = 380
     private let hosting = NSHostingView(rootView: AnyView(EmptyView()))
     private var anchor: NSRect = .zero
     private var visibleFrame: NSRect?
@@ -20,7 +19,7 @@ final class UsagePanel: NSPanel {
     var onClose: (() -> Void)?
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: Self.defaultWidth, height: 300),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 300),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         isOpaque = false
         backgroundColor = .clear
@@ -59,24 +58,13 @@ final class UsagePanel: NSPanel {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
     }
 
-    func setWidth(_ width: CGFloat) {
-        let clamped = max(width, 360)
-        guard abs(panelWidth - clamped) > 0.5 else { return }
-        panelWidth = clamped
-        if isOpen { layout() }
-    }
-
-    static func visibleFrame(below anchor: NSRect, on screen: NSScreen?) -> NSRect? {
-        let targetScreen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) }
-            ?? screen
-            ?? NSScreen.main
-        return targetScreen?.visibleFrame
-    }
-
     /// Shows the panel below `anchor`, a rect in screen coordinates.
     func show(below anchor: NSRect, on screen: NSScreen?) {
         self.anchor = anchor
-        visibleFrame = Self.visibleFrame(below: anchor, on: screen)
+        let targetScreen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) }
+            ?? screen
+            ?? NSScreen.main
+        visibleFrame = targetScreen?.visibleFrame
         layout()
         isOpen = true
         makeKeyAndOrderFront(nil)
@@ -118,9 +106,8 @@ final class UsagePanel: NSPanel {
         let top = min(anchor.minY, visibleFrame.maxY) - 6
         let height = min(targetHeight, max(top - visibleFrame.minY - margin, 0))
         guard height > 0 else { return }
-        let width = min(panelWidth, max(visibleFrame.width - margin * 2, 360))
-        let x = min(max(anchor.midX - width / 2, visibleFrame.minX + margin), visibleFrame.maxX - width - margin)
-        setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: true)
+        let x = min(max(anchor.midX - Self.width / 2, visibleFrame.minX + margin), visibleFrame.maxX - Self.width - margin)
+        setFrame(NSRect(x: x, y: top - height, width: Self.width, height: height), display: true)
         invalidateShadow()
     }
 }

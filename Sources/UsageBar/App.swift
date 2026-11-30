@@ -37,7 +37,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var updateBadge: CALayer?
     private var updateSubscription: AnyCancellable?
-    private var layoutSubscription: AnyCancellable?
     private var hotKey: GlobalShortcut!
     private var shortcut = ShortcutChoice(rawValue: UserDefaults.standard.string(forKey: "shortcut") ?? "") ?? .controlOptionU
     private var shortcutError: String?
@@ -72,13 +71,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateSubscription = updater.$availableUpdate.sink { [weak self] update in
             self?.updateStatusBadge(hasUpdate: update != nil)
         }
-        layoutSubscription = store.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.panel.setWidth(CGFloat(self.store.resolvedLayout.width))
-            }
-        }
-        panel.setWidth(CGFloat(store.resolvedLayout.width))
         updater.startMonitoring()
         updateContent()
     }
@@ -113,14 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func togglePanel() {
         if panel.isOpen { panel.close(); return }
         guard let button = statusItem.button, let window = button.window else { return }
-        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
-        if let visibleFrame = UsagePanel.visibleFrame(below: anchor, on: window.screen) {
-            let top = min(anchor.minY, visibleFrame.maxY) - 6
-            let availableHeight = max(top - visibleFrame.minY - 8, 400)
-            store.screenSize = CGSize(width: visibleFrame.width, height: availableHeight)
-        }
-        panel.setWidth(CGFloat(store.resolvedLayout.width))
-        panel.show(below: anchor, on: window.screen)
+        panel.show(below: window.convertToScreen(button.convert(button.bounds, to: nil)), on: window.screen)
         button.highlight(true)
         store.refresh()
         updater.checkIfStale()
