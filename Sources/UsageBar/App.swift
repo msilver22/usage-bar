@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updater = UpdateStore()
     private let panel = UsagePanel()
     private var statusItem: NSStatusItem!
-    private var highlightPill: NSView?
+    private var highlightPill: StatusHighlightPillView?
     private var updateBadge: NSView?
     private var updateSubscription: AnyCancellable?
     private var hotKey: GlobalShortcut!
@@ -44,9 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shortcutError: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: 36)
+        statusItem = NSStatusBar.system.statusItem(withLength: 40)
         if let button = statusItem.button {
             configureStatusButton(button)
+        }
+        panel.isPointInAnchor = { [weak self] screenPoint in
+            guard let button = self?.statusItem.button, let window = button.window else { return false }
+            let buttonRect = window.convertToScreen(button.convert(button.bounds, to: nil))
+            return window.frame.union(buttonRect).insetBy(dx: -2, dy: -2).contains(screenPoint)
         }
         panel.onClose = { [weak self] in
             guard let self else { return }
@@ -81,20 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.sendAction(on: [.leftMouseDown])
         button.setAccessibilityLabel("UsageBar")
 
-        let pill: NSView
-        if #available(macOS 26.0, *) {
-            let glass = PassthroughGlassView()
-            glass.style = .clear
-            glass.cornerRadius = 11
-            glass.tintColor = NSColor.labelColor.withAlphaComponent(0.22)
-            pill = glass
-        } else {
-            let backdrop = PassthroughView()
-            backdrop.wantsLayer = true
-            backdrop.layer?.cornerRadius = 11
-            backdrop.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.20).cgColor
-            pill = backdrop
-        }
+        let pill = StatusHighlightPillView()
         pill.translatesAutoresizingMaskIntoConstraints = false
         pill.isHidden = true
         button.addSubview(pill)
@@ -121,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSLayoutConstraint.activate([
             pill.centerXAnchor.constraint(equalTo: button.centerXAnchor),
             pill.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-            pill.widthAnchor.constraint(equalToConstant: 34),
+            pill.widthAnchor.constraint(equalToConstant: 40),
             pill.heightAnchor.constraint(equalToConstant: 22),
 
             iconView.centerXAnchor.constraint(equalTo: button.centerXAnchor),
@@ -130,12 +122,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             dot.widthAnchor.constraint(equalToConstant: 6),
             dot.heightAnchor.constraint(equalToConstant: 6),
             dot.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -4),
-            dot.topAnchor.constraint(equalTo: button.topAnchor, constant: 2),
+            dot.topAnchor.constraint(equalTo: button.topAnchor, constant: 3),
         ])
     }
 
     private func setStatusPillVisible(_ visible: Bool) {
         highlightPill?.isHidden = !visible
+        if visible {
+            highlightPill?.needsDisplay = true
+        }
     }
 
     private func updateStatusBadge(hasUpdate: Bool) {
@@ -166,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.close()
             return
         }
-        if panel.recentlyClosedByResignKey {
+        if panel.consumeSuppressedAnchorOpen() {
             return
         }
         openPanel()
@@ -202,7 +197,38 @@ private final class PassthroughImageView: NSImageView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-@available(macOS 26.0, *)
-private final class PassthroughGlassView: NSGlassEffectView {
+/// Borderless translucent menu bar selection capsule matching native macOS status item highlights
+/// (without `NSGlassEffectView`'s dark outer rim/shadow, which does not match menu bar pills).
+private final class StatusHighlightPillView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func updateLayer() {
+        guard let layer else { return }
+        layer.cornerRadius = bounds.height / 2
+        layer.cornerCurve = .continuous
+        let isDarkMenuBar = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        layer.backgroundColor = isDarkMenuBar
+            ? NSColor.white.withAlphaComponent(0.16).cgColor
+            : NSColor.black.withAlphaComponent(0.13).cgColor
+    }
 }

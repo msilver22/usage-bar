@@ -50,16 +50,20 @@ final class UsagePanel: NSPanel {
     private var contentHeight: CGFloat = 0
     private var outsideClickMonitor: Any?
     private var screenObserver: NSObjectProtocol?
-    private var lastResignClose: Date?
+    private var suppressNextAnchorOpenUntil: Date?
     private var layoutScheduled = false
     private(set) var isOpen = false
+    var isPointInAnchor: ((NSPoint) -> Bool)?
     var onClose: (() -> Void)?
     var onRefresh: (() -> Void)?
     var onToggleSettings: (() -> Void)?
 
-    /// Guards against immediately reopening when a click on the status item triggers `resignKey()` first.
-    var recentlyClosedByResignKey: Bool {
-        lastResignClose.map { Date().timeIntervalSince($0) < 0.2 } ?? false
+    /// Consumes a short-lived guard set when clicking the status item already closed the panel
+    /// via the global click monitor or `resignKey()` before the button's action fired.
+    func consumeSuppressedAnchorOpen() -> Bool {
+        guard let deadline = suppressNextAnchorOpenUntil else { return false }
+        suppressNextAnchorOpenUntil = nil
+        return Date() <= deadline
     }
 
     init() {
@@ -144,7 +148,7 @@ final class UsagePanel: NSPanel {
     /// Shows the panel below `anchor`, a rect in screen coordinates.
     func show(below anchor: NSRect, on screen: NSScreen?) {
         self.anchor = anchor
-        lastResignClose = nil
+        suppressNextAnchorOpenUntil = nil
         let targetScreen = NSScreen.screens.first { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) }
             ?? screen
             ?? NSScreen.main
@@ -153,8 +157,14 @@ final class UsagePanel: NSPanel {
         layout()
         makeKeyAndOrderFront(nil)
         scheduleLayout()
-        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, self.isOpen else { return }
+                if event.type == .leftMouseDown, self.matchesAnchor(NSEvent.mouseLocation) {
+                    self.suppressNextAnchorOpenUntil = Date().addingTimeInterval(0.25)
+                }
+                self.close()
+            }
         }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
@@ -182,9 +192,18 @@ final class UsagePanel: NSPanel {
     override func resignKey() {
         super.resignKey()
         if isOpen {
-            lastResignClose = Date()
+            if matchesAnchor(NSEvent.mouseLocation) {
+                suppressNextAnchorOpenUntil = Date().addingTimeInterval(0.25)
+            }
             close()
         }
+    }
+
+    private func matchesAnchor(_ screenPoint: NSPoint) -> Bool {
+        if let isPointInAnchor {
+            return isPointInAnchor(screenPoint)
+        }
+        return anchor.insetBy(dx: -2, dy: -2).contains(screenPoint)
     }
 
     private func scheduleLayout() {
