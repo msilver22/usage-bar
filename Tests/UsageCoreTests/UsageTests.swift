@@ -288,3 +288,125 @@ private func withExecutable(_ body: String, run: (String) throws -> Void) throws
 
     #expect(try AppUpdater.check(remoteURL: remote.path, upstreamCommit: v1) == .available(UpdateInfo(currentCommit: v1, remoteCommit: v2)))
 }
+
+@Test func panelLayoutAdaptsToProviderCountAndScreenSize() {
+    // 1-2 providers always stay single column, even on a 14" laptop screen.
+    let twoOn14 = PanelLayout.resolve(
+        columnMode: .auto,
+        density: .compact,
+        providerCount: 2,
+        windowCounts: [3, 4],
+        availableHeight: 830,
+        availableWidth: 1512
+    )
+    #expect(twoOn14.columns == 1)
+    #expect(twoOn14.width == 380)
+
+    // 4 providers on a 14" laptop switch to 2 columns in Auto mode.
+    let fourOn14 = PanelLayout.resolve(
+        columnMode: .auto,
+        density: .compact,
+        providerCount: 4,
+        windowCounts: [3, 2, 1, 4],
+        availableHeight: 830,
+        availableWidth: 1512
+    )
+    #expect(fourOn14.columns == 2)
+    #expect(fourOn14.width == 620)
+
+    // The same 4 providers on a 32" display stay in a sleek single column.
+    let fourOn32 = PanelLayout.resolve(
+        columnMode: .auto,
+        density: .compact,
+        providerCount: 4,
+        windowCounts: [3, 2, 1, 4],
+        availableHeight: 1380,
+        availableWidth: 2560
+    )
+    #expect(fourOn32.columns == 1)
+    #expect(fourOn32.width == 380)
+
+    // Standard density widens 2 columns slightly for fuller text.
+    let fourStandardOn14 = PanelLayout.resolve(
+        columnMode: .auto,
+        density: .standard,
+        providerCount: 4,
+        windowCounts: [3, 2, 1, 4],
+        availableHeight: 830,
+        availableWidth: 1512
+    )
+    #expect(fourStandardOn14.columns == 2)
+    #expect(fourStandardOn14.width == 660)
+
+    // 6 heavy providers on a short-but-wide screen expand to 3 columns.
+    let sixWide = PanelLayout.resolve(
+        columnMode: .auto,
+        density: .standard,
+        providerCount: 6,
+        windowCounts: [3, 3, 2, 4, 3, 3],
+        availableHeight: 830,
+        availableWidth: 1920
+    )
+    #expect(sixWide.columns == 3)
+    #expect(sixWide.width == 920)
+
+    // Manual overrides are respected, while narrow screens clamp safely back to 1 column.
+    let forcedOne = PanelLayout.resolve(
+        columnMode: .one,
+        density: .compact,
+        providerCount: 4,
+        windowCounts: [3, 2, 1, 4],
+        availableHeight: 830,
+        availableWidth: 1512
+    )
+    #expect(forcedOne.columns == 1)
+
+    let forcedTwo = PanelLayout.resolve(
+        columnMode: .two,
+        density: .compact,
+        providerCount: 2,
+        windowCounts: [2, 2],
+        availableHeight: 1380,
+        availableWidth: 2560
+    )
+    #expect(forcedTwo.columns == 2)
+
+    let narrowScreen = PanelLayout.resolve(
+        columnMode: .two,
+        density: .compact,
+        providerCount: 4,
+        windowCounts: [3, 2, 1, 4],
+        availableHeight: 830,
+        availableWidth: 500
+    )
+    #expect(narrowScreen.columns == 1)
+    #expect(narrowScreen.width == 380)
+}
+
+@Test func compactFormattingShortensLabelsAndResetTimes() {
+    #expect(PanelFormatting.compactWindowLabel("5 hours") == "5h")
+    #expect(PanelFormatting.compactWindowLabel("Gemini · 5 hours") == "Gemini · 5h")
+    #expect(PanelFormatting.compactWindowLabel("Claude and GPT · Week") == "Claude & GPT · Week")
+    #expect(PanelFormatting.compactWindowLabel("Usage limit · 214 / 750") == "214 / 750")
+    #expect(PanelFormatting.compactWindowLabel("Week") == "Week")
+
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let locale = Locale(identifier: "en_US_POSIX")
+    let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 11, minute: 0))!
+    let sameDay = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 14, minute: 39))!
+    let sameYear = calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 16, minute: 59))!
+    let nextYear = calendar.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 8, minute: 0))!
+
+    let sameDayText = PanelFormatting.compactResetLabel(sameDay, relativeTo: now, calendar: calendar, locale: locale)
+    #expect(sameDayText.contains("39"))
+    #expect(!sameDayText.contains("2026"))
+
+    let sameYearText = PanelFormatting.compactResetLabel(sameYear, relativeTo: now, calendar: calendar, locale: locale)
+    #expect(sameYearText.contains("Dec"))
+    #expect(sameYearText.contains("4"))
+    #expect(!sameYearText.contains("2026"))
+
+    let nextYearText = PanelFormatting.compactResetLabel(nextYear, relativeTo: now, calendar: calendar, locale: locale)
+    #expect(nextYearText.contains("2027"))
+}

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CoreGraphics
 import UsageCore
 
 /// One usage card: a Claude login (one per organization/config directory), Codex, or Antigravity.
@@ -70,10 +71,37 @@ final class UsageStore: ObservableObject {
     @Published private(set) var providers = Provider.discover()
     @Published var states: [String: UsageState] = [:]
     @Published var showingSettings = false
+    @Published var columnMode: PanelColumnMode {
+        didSet { UserDefaults.standard.set(columnMode.rawValue, forKey: Self.columnModeKey) }
+    }
+    @Published var density: PanelDensity {
+        didSet { UserDefaults.standard.set(density.rawValue, forKey: Self.densityKey) }
+    }
+    @Published var screenSize: CGSize = CGSize(width: 1512, height: 900)
     private var discovery: Task<Void, Never>?
     private var tasks: [String: Task<Void, Never>] = [:]
 
+    private static let columnModeKey = "panelColumnMode"
+    private static let densityKey = "panelDensity"
+
+    init() {
+        columnMode = PanelColumnMode(rawValue: UserDefaults.standard.string(forKey: Self.columnModeKey) ?? "") ?? .auto
+        density = PanelDensity(rawValue: UserDefaults.standard.string(forKey: Self.densityKey) ?? "") ?? .compact
+    }
+
     var isLoading: Bool { states.values.contains { $0.loading } }
+
+    var resolvedLayout: PanelLayout {
+        let windowCounts = providers.map { states[$0.id]?.windows.count ?? 0 }
+        return PanelLayout.resolve(
+            columnMode: columnMode,
+            density: density,
+            providerCount: providers.count,
+            windowCounts: windowCounts,
+            availableHeight: Double(screenSize.height),
+            availableWidth: Double(screenSize.width)
+        )
+    }
 
     /// Re-discovers logins (so a new `claude /login` in another config directory shows up), then
     /// checks every provider in parallel.
