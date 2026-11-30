@@ -55,10 +55,20 @@ final class AntigravitySession: @unchecked Sendable {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = ["-p", "/usage", "--output-format", "json"]
         process.currentDirectoryURL = tempDir
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = "\(tempDir.path):\(searchPath)"
-        environment["BROWSER"] = "/usr/bin/false"
-        environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+        let inherited = ProcessInfo.processInfo.environment
+        // Use a minimal clean environment so inherited IDE/SSH/agent vars (e.g. GEMINI_HOME, ANTIGRAVITY_*,
+        // AGY_ACP_*, SSH_CONNECTION) cannot divert `agy` away from the user's real CLI login and keychain.
+        var environment: [String: String] = [
+            "HOME": FileManager.default.homeDirectoryForCurrentUser.path,
+            "USER": inherited["USER"] ?? NSUserName(),
+            "LOGNAME": inherited["LOGNAME"] ?? NSUserName(),
+            "PATH": "\(tempDir.path):\(searchPath)",
+            "BROWSER": "/usr/bin/false",
+            "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+        ]
+        for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "SSL_CERT_FILE"] {
+            if let value = inherited[key] { environment[key] = value }
+        }
         process.environment = environment
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output

@@ -32,47 +32,110 @@ struct UsageBarMain {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = UsageStore()
+    private let hover = HoverState()
     private let updater = UpdateStore()
     private let panel = UsagePanel()
     private var statusItem: NSStatusItem!
-    private var updateBadge: CALayer?
+    private var highlightPill: NSView?
+    private var updateBadge: NSView?
     private var updateSubscription: AnyCancellable?
     private var hotKey: GlobalShortcut!
     private var shortcut = ShortcutChoice(rawValue: UserDefaults.standard.string(forKey: "shortcut") ?? "") ?? .controlOptionU
     private var shortcutError: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: 36)
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: "UsageBar")
-            image?.isTemplate = true
-            button.image = image
-            button.toolTip = "UsageBar — Claude, Codex, and Antigravity usage"
-            button.target = self
-            button.action = #selector(togglePanel)
-            button.setAccessibilityLabel("UsageBar")
-            button.wantsLayer = true
-            let dot = CALayer()
-            dot.backgroundColor = NSColor.controlAccentColor.cgColor
-            dot.cornerRadius = 3
-            dot.isHidden = true
-            button.layer?.addSublayer(dot)
-            updateBadge = dot
+            configureStatusButton(button)
         }
         panel.onClose = { [weak self] in
-            self?.store.cancel()
-            self?.statusItem.button?.highlight(false)
+            guard let self else { return }
+            self.store.cancel()
+            self.store.collapseDrawers()
+            self.hover.clear()
+            self.setStatusPillVisible(false)
+        }
+        panel.onRefresh = { [weak self] in
+            guard let self, !self.store.isLoading else { return }
+            self.store.refresh()
+        }
+        panel.onToggleSettings = { [weak self] in
+            self?.store.toggleSettings()
         }
         hotKey = GlobalShortcut { [weak self] in self?.togglePanel() }
         if !hotKey.register(shortcut) {
             shortcutError = "\(shortcut.rawValue) is unavailable. Choose another shortcut in Settings."
         }
-        updater.isPanelOpen = { [weak self] in self?.panel.isOpen ?? false }
         updateSubscription = updater.$availableUpdate.sink { [weak self] update in
             self?.updateStatusBadge(hasUpdate: update != nil)
         }
         updater.startMonitoring()
         updateContent()
+    }
+
+    private func configureStatusButton(_ button: NSStatusBarButton) {
+        button.image = nil
+        button.toolTip = "UsageBar — Claude, Codex, and Antigravity usage"
+        button.target = self
+        button.action = #selector(statusItemClicked)
+        button.sendAction(on: [.leftMouseDown])
+        button.setAccessibilityLabel("UsageBar")
+
+        let pill: NSView
+        if #available(macOS 26.0, *) {
+            let glass = PassthroughGlassView()
+            glass.style = .clear
+            glass.cornerRadius = 11
+            glass.tintColor = NSColor.labelColor.withAlphaComponent(0.22)
+            pill = glass
+        } else {
+            let backdrop = PassthroughView()
+            backdrop.wantsLayer = true
+            backdrop.layer?.cornerRadius = 11
+            backdrop.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.20).cgColor
+            pill = backdrop
+        }
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        pill.isHidden = true
+        button.addSubview(pill)
+        highlightPill = pill
+
+        let iconView = PassthroughImageView()
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        let image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: "UsageBar")?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        iconView.image = image
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(iconView)
+
+        let dot = PassthroughView()
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        dot.layer?.cornerRadius = 3
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        dot.isHidden = true
+        button.addSubview(dot)
+        updateBadge = dot
+
+        NSLayoutConstraint.activate([
+            pill.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+            pill.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+            pill.widthAnchor.constraint(equalToConstant: 34),
+            pill.heightAnchor.constraint(equalToConstant: 22),
+
+            iconView.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+
+            dot.widthAnchor.constraint(equalToConstant: 6),
+            dot.heightAnchor.constraint(equalToConstant: 6),
+            dot.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -4),
+            dot.topAnchor.constraint(equalTo: button.topAnchor, constant: 2),
+        ])
+    }
+
+    private func setStatusPillVisible(_ visible: Bool) {
+        highlightPill?.isHidden = !visible
     }
 
     private func updateStatusBadge(hasUpdate: Bool) {
@@ -81,10 +144,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ? "UsageBar — Update available on main"
             : "UsageBar — Claude, Codex, and Antigravity usage"
         updateBadge?.isHidden = !hasUpdate
-        if hasUpdate {
-            let y: CGFloat = button.isFlipped ? 3 : button.bounds.height - 9
-            updateBadge?.frame = CGRect(x: max(button.bounds.width - 8, 12), y: y, width: 6, height: 6)
-        }
     }
 
     private func updateContent() {
@@ -99,15 +158,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.updateContent()
         })
-        panel.setContent(PanelView(store: store, updater: updater, shortcut: selection, shortcutError: shortcutError))
+        panel.setContent(PanelView(store: store, hover: hover, updater: updater, shortcut: selection, shortcutError: shortcutError))
     }
 
-    @objc private func togglePanel() {
-        if panel.isOpen { panel.close(); return }
+    @objc private func statusItemClicked() {
+        if panel.isOpen {
+            panel.close()
+            return
+        }
+        if panel.recentlyClosedByResignKey {
+            return
+        }
+        openPanel()
+    }
+
+    private func togglePanel() {
+        if panel.isOpen {
+            panel.close()
+            return
+        }
+        openPanel()
+    }
+
+    private func openPanel() {
         guard let button = statusItem.button, let window = button.window else { return }
         panel.show(below: window.convertToScreen(button.convert(button.bounds, to: nil)), on: window.screen)
-        button.highlight(true)
-        store.refresh()
+        setStatusPillVisible(true)
+        store.refreshIfStale()
         updater.checkIfStale()
     }
 
@@ -115,4 +192,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.cancel()
         updater.stop()
     }
+}
+
+private final class PassthroughView: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private final class PassthroughImageView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+@available(macOS 26.0, *)
+private final class PassthroughGlassView: NSGlassEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

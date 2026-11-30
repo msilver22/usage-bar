@@ -65,15 +65,83 @@ struct UsageState {
     var loading = false
 }
 
+/// Separate observable for hover tracking so moving the pointer across controls never re-renders the entire panel.
+@MainActor
+final class HoverState: ObservableObject {
+    @Published var hoveredID: String?
+
+    func set(_ id: String, _ hovering: Bool) {
+        if hovering {
+            if hoveredID != id { hoveredID = id }
+        } else if hoveredID == id {
+            hoveredID = nil
+        }
+    }
+
+    func clear() { hoveredID = nil }
+}
+
 @MainActor
 final class UsageStore: ObservableObject {
     @Published private(set) var providers = Provider.discover()
     @Published var states: [String: UsageState] = [:]
     @Published var showingSettings = false
+    @Published var showingUpdates = false
     private var discovery: Task<Void, Never>?
     private var tasks: [String: Task<Void, Never>] = [:]
+    private var lastDiscoveryAt: Date?
 
     var isLoading: Bool { states.values.contains { $0.loading } }
+
+    var latestUpdatedAt: Date? {
+        states.values.compactMap(\.updatedAt).max()
+    }
+
+    func toggleSettings() {
+        showingSettings.toggle()
+        if showingSettings { showingUpdates = false }
+    }
+
+    func toggleUpdates() {
+        showingUpdates.toggle()
+        if showingUpdates { showingSettings = false }
+    }
+
+    func collapseDrawers() {
+        showingSettings = false
+        showingUpdates = false
+    }
+
+    /// Refreshes only providers whose data is missing, errored, or older than `minAge`,
+    /// avoiding burst requests (such as Claude HTTP 429 rate limits) when opening and closing the panel.
+    func refreshIfStale(minAge: TimeInterval = 60) {
+        let now = Date()
+        let needsDiscovery = lastDiscoveryAt.map { now.timeIntervalSince($0) >= minAge } ?? true
+        if !needsDiscovery {
+            let stale = providers.filter { isStale($0, now: now, minAge: minAge) }
+            guard !stale.isEmpty else { return }
+            for provider in stale where tasks[provider.id] == nil {
+                start(provider)
+            }
+            return
+        }
+
+        discovery?.cancel()
+        for provider in providers where isStale(provider, now: now, minAge: minAge) {
+            states[provider.id, default: UsageState()].loading = true
+        }
+        discovery = Task {
+            let found = await Task.detached { Provider.discover() }.value
+            guard !Task.isCancelled else { return }
+            lastDiscoveryAt = Date()
+            providers = found
+            states = states.filter { key, _ in found.contains { $0.id == key } }
+            let checkNow = Date()
+            for provider in found where isStale(provider, now: checkNow, minAge: minAge) {
+                start(provider)
+            }
+        }
+    }
 
     /// Re-discovers logins (so a new `claude /login` in another config directory shows up), then
     /// checks every provider in parallel.
@@ -83,16 +151,26 @@ final class UsageStore: ObservableObject {
         discovery = Task {
             let found = await Task.detached { Provider.discover() }.value
             guard !Task.isCancelled else { return }
+            lastDiscoveryAt = Date()
             providers = found
             states = states.filter { key, _ in found.contains { $0.id == key } }
             for provider in found { start(provider) }
         }
     }
 
+    private func isStale(_ provider: Provider, now: Date, minAge: TimeInterval) -> Bool {
+        guard let state = states[provider.id] else { return true }
+        if state.error != nil { return true }
+        guard let updatedAt = state.updatedAt else { return true }
+        return now.timeIntervalSince(updatedAt) >= minAge
+    }
+
     private func start(_ provider: Provider) {
+        tasks[provider.id]?.cancel()
         states[provider.id, default: UsageState()].loading = true
         states[provider.id]?.error = nil
         tasks[provider.id] = Task {
+            defer { tasks[provider.id] = nil }
             do {
                 let windows = try await provider.fetch()
                 guard !Task.isCancelled else { return }
