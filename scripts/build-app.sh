@@ -6,7 +6,9 @@ bin_dir="$(swift build -c release --show-bin-path --disable-sandbox --cache-path
 app="dist/UsageBar.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin_dir/UsageBar" "$app/Contents/MacOS/UsageBar"
+rm -rf "$app/Contents/Resources/UsageBar_UsageBar.bundle"
 cp -R "$bin_dir/UsageBar_UsageBar.bundle" "$app/Contents/Resources/"
+cp scripts/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp scripts/Info.plist "$app/Contents/Info.plist"
 if remote_url="$(git remote get-url origin 2>/dev/null)"; then
     /usr/libexec/PlistBuddy -c "Add :UsageBarRemoteURL string $remote_url" "$app/Contents/Info.plist"

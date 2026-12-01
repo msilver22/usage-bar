@@ -46,25 +46,9 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.accentColor, Color.indigo],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .strokeBorder(.white.opacity(0.25), lineWidth: 0.75)
-                    )
-                Image(systemName: "chart.bar.xaxis")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 26, height: 26)
-            .accessibilityHidden(true)
+            headerAppIcon
+                .frame(width: 26, height: 26)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("UsageBar")
@@ -91,6 +75,35 @@ struct PanelView: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 10)
+    }
+
+    @ViewBuilder
+    private var headerAppIcon: some View {
+        if let image = Bundle.module.image(forResource: NSImage.Name("AppIcon")) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .shadow(color: .black.opacity(0.24), radius: 2.5, y: 1)
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.accentColor, Color.indigo],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .strokeBorder(.white.opacity(0.25), lineWidth: 0.75)
+                    )
+                Image(systemName: "chart.bar.xaxis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+        }
     }
 
     private var headerSubtitle: String {
@@ -303,18 +316,27 @@ struct PanelView: View {
 
     private var settingsDrawer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 6) {
                 Text("Global shortcut")
                     .font(.system(size: 11.5, weight: .medium))
+                Text(ShortcutChoice.commandShiftU.rawValue)
+                    .font(.system(size: 10.5, weight: .medium).monospaced())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        Color.primary.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    )
                 Spacer()
-                Picker("", selection: $shortcut) {
-                    ForEach(ShortcutChoice.allCases) { choice in
-                        Text(choice.rawValue).tag(choice)
-                    }
-                }
+                Toggle("", isOn: Binding(
+                    get: { shortcut == .commandShiftU },
+                    set: { shortcut = $0 ? .commandShiftU : .disabled }
+                ))
                 .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .accessibilityLabel("Global shortcut ⌘⇧U")
             }
             if let shortcutError {
                 Text(shortcutError)

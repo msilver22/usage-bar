@@ -1,6 +1,6 @@
 # UsageBar
 
-A native macOS menu bar app for checking Claude, Codex, and Antigravity subscription usage together. Click the bar-chart icon or press **Control–Option–U** to open it.
+A native macOS menu bar app for checking Claude, Codex, and Antigravity subscription usage together. Click the UsageBar icon or press **Command–Shift–U** to open it.
 
 Usage checks happen **only when you open the panel or press Refresh**. There is no polling, scheduled refresh, login item, or usage-history database. The menu bar app stays idle between requests so its icon and global shortcut remain available. Closing the panel cancels pending requests and stops temporary CLI subprocesses.
 
@@ -13,7 +13,7 @@ bash scripts/build-app.sh
 open dist/UsageBar.app
 ```
 
-The app runs without a Dock icon. Open its gear menu to change the global shortcut to Command–Shift–U or disable it. A shortcut conflict is reported without replacing a working shortcut. Use the Quit button to stop the app completely. To keep the app, copy `dist/UsageBar.app` to Applications; it does not automatically start at login.
+The app runs without a Dock icon. Open **Settings…** to disable the global **Command–Shift–U** shortcut if needed. A shortcut conflict is reported if another app already uses it. Use the Quit button to stop the app completely. To keep the app, copy `dist/UsageBar.app` to Applications; it does not automatically start at login.
 
 ## Sign-in and usage sources
 

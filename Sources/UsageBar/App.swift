@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var updateBadge: NSView?
     private var updateSubscription: AnyCancellable?
     private var hotKey: GlobalShortcut!
-    private var shortcut = ShortcutChoice(rawValue: UserDefaults.standard.string(forKey: "shortcut") ?? "") ?? .controlOptionU
+    private var shortcut = ShortcutChoice(rawValue: UserDefaults.standard.string(forKey: "shortcut") ?? "") ?? .commandShiftU
     private var shortcutError: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hotKey = GlobalShortcut { [weak self] in self?.togglePanel() }
         if !hotKey.register(shortcut) {
-            shortcutError = "\(shortcut.rawValue) is unavailable. Choose another shortcut in Settings."
+            shortcutError = "\(shortcut.rawValue) is unavailable. Another app is already using this shortcut."
         }
         updateSubscription = updater.$availableUpdate.sink { [weak self] update in
             self?.updateStatusBadge(hasUpdate: update != nil)
@@ -93,11 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         highlightPill = pill
 
         let iconView = PassthroughImageView()
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        let image = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: "UsageBar")?
-            .withSymbolConfiguration(config)
-        image?.isTemplate = true
-        iconView.image = image
+        iconView.image = Self.makeMenuBarIcon()
         iconView.translatesAutoresizingMaskIntoConstraints = false
         button.addSubview(iconView)
 
@@ -126,6 +122,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
     }
 
+    private static func makeMenuBarIcon() -> NSImage? {
+        if let image = Bundle.module.image(forResource: NSImage.Name("MenuBarIcon")) {
+            image.size = NSSize(width: 18, height: 18)
+            image.isTemplate = true
+            image.accessibilityDescription = "UsageBar"
+            return image
+        }
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        let fallback = NSImage(systemSymbolName: "chart.bar.xaxis", accessibilityDescription: "UsageBar")?
+            .withSymbolConfiguration(config)
+        fallback?.isTemplate = true
+        return fallback
+    }
+
     private func setStatusPillVisible(_ visible: Bool) {
         highlightPill?.isHidden = !visible
         if visible {
@@ -149,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.shortcutError = nil
                 UserDefaults.standard.set(choice.rawValue, forKey: "shortcut")
             } else {
-                self.shortcutError = "\(choice.rawValue) is already in use. Your previous shortcut is still active."
+                self.shortcutError = "\(choice.rawValue) is already in use by another app."
             }
             self.updateContent()
         })

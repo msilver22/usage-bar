@@ -2,11 +2,10 @@ import AppKit
 import Carbon.HIToolbox
 
 enum ShortcutChoice: String, CaseIterable, Identifiable {
-    case controlOptionU = "⌃⌥U"
     case commandShiftU = "⌘⇧U"
     case disabled = "Disabled"
     var id: String { rawValue }
-    var modifiers: UInt32 { UInt32(self == .commandShiftU ? cmdKey | shiftKey : controlKey | optionKey) }
+    var modifiers: UInt32 { UInt32(cmdKey | shiftKey) }
 }
 
 @MainActor
