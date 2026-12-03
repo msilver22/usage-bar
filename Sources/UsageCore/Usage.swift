@@ -7,10 +7,11 @@ public struct UsageWindow: Identifiable, Sendable, Equatable {
     /// Usage as the service reported it, before the clamp.
     public let reportedPercent: Double?
     public let resetsAt: Date?
+    public let amountText: String?
     /// The service reports usage over 100 % (for example, Claude extra usage).
     public var exceedsLimit: Bool { (reportedPercent ?? 0) > 100 }
 
-    public init(id: String, usedPercent: Double?, resetsAt: Date?) throws {
+    public init(id: String, usedPercent: Double?, resetsAt: Date?, amountText: String? = nil) throws {
         guard usedPercent.map(\.isFinite) ?? true else {
             throw UsageError.message("The service returned an invalid usage percentage.")
         }
@@ -19,6 +20,7 @@ public struct UsageWindow: Identifiable, Sendable, Equatable {
         self.usedPercent = usedPercent.map { min(max($0, 0), 100) }
         self.reportedPercent = usedPercent
         self.resetsAt = resetsAt
+        self.amountText = amountText
     }
 }
 
@@ -86,6 +88,13 @@ public enum UsageParser {
             let utilization: Double
             let resets_at: String?
         }
+        struct ExtraUsage: Decodable {
+            let is_enabled: Bool
+            let monthly_limit: Double?
+            let used_credits: Double?
+            let currency: String?
+            let decimal_places: Int?
+        }
         /// Newer, open-ended list of limits; model-scoped weekly limits (e.g. Fable) only appear here.
         struct Limit: Decodable {
             struct Scope: Decodable {
@@ -100,6 +109,7 @@ public enum UsageParser {
         let five_hour: Window?
         let seven_day: Window?
         let limits: [Limit]?
+        let extra_usage: ExtraUsage?
 
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -107,8 +117,9 @@ public enum UsageParser {
             seven_day = try container.decodeIfPresent(Window.self, forKey: .seven_day)
             // Undocumented and evolving: an unexpected shape drops the extra rows, not the whole reading.
             limits = try? container.decodeIfPresent([Limit].self, forKey: .limits)
+            extra_usage = try? container.decodeIfPresent(ExtraUsage.self, forKey: .extra_usage)
         }
-        private enum CodingKeys: String, CodingKey { case five_hour, seven_day, limits }
+        private enum CodingKeys: String, CodingKey { case five_hour, seven_day, limits, extra_usage }
     }
 
     private static func iso8601Date(_ value: String?, provider: String) throws -> Date? {
@@ -123,17 +134,36 @@ public enum UsageParser {
 
     public static func claude(_ data: Data) throws -> [UsageWindow] {
         let response = try JSONDecoder().decode(ClaudeLimits.self, from: data)
-        guard response.five_hour != nil || response.seven_day != nil else {
+        let hasSubscriptionWindows = response.five_hour != nil || response.seven_day != nil
+        guard hasSubscriptionWindows || response.extra_usage?.is_enabled == true else {
             throw UsageError.message("Claude returned no supported subscription usage windows.")
         }
-        let overall = try [("5 hours", response.five_hour), ("Week", response.seven_day)].map { label, window in
+        let subscriptionWindows = [("5 hours", response.five_hour), ("Week", response.seven_day)]
+        let overall = try (hasSubscriptionWindows ? subscriptionWindows : []).map { label, window in
             try UsageWindow(id: label, usedPercent: window?.utilization, resetsAt: iso8601Date(window?.resets_at, provider: "Claude"))
         }
         let modelWeeks = try (response.limits ?? []).compactMap { limit -> UsageWindow? in
             guard limit.kind == "weekly_scoped", let model = limit.scope?.model?.display_name, !model.isEmpty else { return nil }
             return try UsageWindow(id: "\(model) · Week", usedPercent: limit.percent, resetsAt: iso8601Date(limit.resets_at, provider: "Claude"))
         }
-        return overall + modelWeeks
+        var windows = overall + modelWeeks
+        if let extra = response.extra_usage, extra.is_enabled {
+            let used = extra.used_credits.flatMap { $0 >= 0 ? $0 : nil }
+            let limit = extra.monthly_limit.flatMap { $0 >= 0 ? $0 : nil }
+            let percent = limit.flatMap { cap in cap > 0 ? used.map { $0 / cap * 100 } : nil }
+
+            let decimalPlaces = extra.decimal_places ?? 2
+            let scale = (0...9).contains(decimalPlaces) ? pow(10.0, Double(decimalPlaces)) : nil
+            let amounts = scale.flatMap { divisor -> String? in
+                let currency = FloatingPointFormatStyle<Double>.Currency(code: extra.currency ?? "USD")
+                let usedText = used.map { ($0 / divisor).formatted(currency) }
+                let limitText = limit.map { ($0 / divisor).formatted(currency) }
+                return limitText.map { "\(usedText ?? "—") / \($0)" } ?? usedText.map { "\($0) used" }
+            }
+            windows.append(try UsageWindow(id: "Extra Usage", usedPercent: percent?.isFinite == true ? percent : nil,
+                                           resetsAt: nil, amountText: amounts))
+        }
+        return windows
     }
 
     private struct AntigravityLimits: Decodable {

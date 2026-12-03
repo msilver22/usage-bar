@@ -56,6 +56,40 @@ import Testing
     #expect(windows.map(\.id) == ["5 hours", "Week"])
 }
 
+@Test func claudeShowsExtraUsageWithMonthlySpendAndCap() throws {
+    let windows = try UsageParser.claude(Data(#"""
+    {"five_hour":{"utilization":3},"seven_day":{"utilization":64},
+     "limits":[{"kind":"weekly_scoped","percent":45,"scope":{"model":{"display_name":"Fable"}}}],
+     "extra_usage":{"is_enabled":true,"monthly_limit":300000,"used_credits":675.0,
+                    "utilization":0,"currency":"USD","decimal_places":2}}
+    """#.utf8))
+    #expect(windows.map(\.id) == ["5 hours", "Week", "Fable · Week", "Extra Usage"])
+    let extra = try #require(windows.last)
+    let usd = FloatingPointFormatStyle<Double>.Currency(code: "USD")
+    #expect(extra.amountText == "\(6.75.formatted(usd)) / \(3000.0.formatted(usd))")
+    #expect(abs((extra.usedPercent ?? -1) - 0.225) < 0.0001)
+}
+
+@Test(arguments: [
+    #"{"is_enabled":false,"monthly_limit":300000,"used_credits":0}"#,
+    #"{"is_enabled":true,"monthly_limit":"unknown"}"#,
+    "null"
+])
+func claudeSkipsDisabledOrUnreadableExtraUsage(extraUsage: String) throws {
+    let windows = try UsageParser.claude(Data(#"{"five_hour":{"utilization":3},"extra_usage":\#(extraUsage)}"#.utf8))
+    #expect(windows.map(\.id) == ["5 hours", "Week"])
+}
+
+@Test func claudeShowsExtraSpendWithoutInventingACap() throws {
+    let windows = try UsageParser.claude(Data(#"""
+    {"extra_usage":{"is_enabled":true,"monthly_limit":null,"used_credits":500,"currency":"JPY","decimal_places":0}}
+    """#.utf8))
+    #expect(windows.map(\.id) == ["Extra Usage"])
+    let extra = try #require(windows.first)
+    #expect(extra.amountText == "\(500.0.formatted(.currency(code: "JPY"))) used")
+    #expect(extra.usedPercent == nil)
+}
+
 @Test func claudeKeychainServicePerConfigDirectory() {
     #expect(ClaudeAccount.keychainService(configDir: nil) == "Claude Code-credentials")
     #expect(ClaudeAccount.keychainService(configDir: "/Users/example/.claude-work")

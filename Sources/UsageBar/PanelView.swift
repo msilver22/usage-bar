@@ -387,9 +387,12 @@ private struct ProviderSectionView: View {
     }
 
     private var windowRows: [[UsageWindow]] {
-        stride(from: 0, to: state.windows.count, by: 2).map { index in
-            Array(state.windows[index..<min(index + 2, state.windows.count)])
+        let extraUsage = state.windows.last.flatMap { $0.id == "Extra Usage" ? $0 : nil }
+        let windows = extraUsage == nil ? state.windows[...] : state.windows.dropLast()
+        let rows = stride(from: 0, to: windows.count, by: 2).map { index in
+            Array(windows[index..<min(index + 2, windows.count)])
         }
+        return rows + (extraUsage.map { [[$0]] } ?? [])
     }
 
     var body: some View {
@@ -524,6 +527,15 @@ private struct UsageMetricBar: View {
         window.exceedsLimit ? .orange : tint
     }
 
+    private var displayedPercent: Double? {
+        window.exceedsLimit ? window.reportedPercent : window.usedPercent
+    }
+
+    private var usageDescription: String {
+        let value = window.amountText ?? displayedPercent.map { String(format: "%.0f%% used", $0) } ?? "Unavailable"
+        return window.exceedsLimit ? "\(value) (over the limit)" : value
+    }
+
     private var compactResetText: String? {
         guard let reset = window.resetsAt else { return nil }
         let seconds = reset.timeIntervalSinceNow
@@ -542,14 +554,7 @@ private struct UsageMetricBar: View {
     }
 
     private var tooltipText: String {
-        var parts = ["\(providerLabel) — \(window.id)"]
-        if window.exceedsLimit, let reported = window.reportedPercent {
-            parts.append("\(Int(reported.rounded()))% used (over the limit)")
-        } else if let percent = window.usedPercent {
-            parts.append("\(Int(percent.rounded()))% used")
-        } else {
-            parts.append("Unavailable")
-        }
+        var parts = ["\(providerLabel) — \(window.id)", usageDescription]
         if let reset = window.resetsAt {
             parts.append("Resets \(reset.formatted(date: .abbreviated, time: .shortened))")
         }
@@ -596,9 +601,7 @@ private struct UsageMetricBar: View {
                 }
                 .frame(height: 4.5)
                 .accessibilityLabel("\(providerLabel), \(window.id)")
-                .accessibilityValue(window.exceedsLimit
-                    ? "\(Int((window.reportedPercent ?? percent).rounded())) percent used, over the limit"
-                    : "\(Int(percent.rounded())) percent used")
+                .accessibilityValue(usageDescription)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -609,21 +612,18 @@ private struct UsageMetricBar: View {
 
     @ViewBuilder
     private var valueLabel: some View {
-        if window.exceedsLimit, let reported = window.reportedPercent {
+        if let value = window.amountText ?? displayedPercent.map({ String(format: "%.0f%%", $0) }) {
             HStack(spacing: 2) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.orange)
-                Text("\(reported, specifier: "%.0f")%")
+                if window.exceedsLimit {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.orange)
+                }
+                Text(value)
                     .font(.system(size: 11, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(window.exceedsLimit ? Color.orange : (window.usedPercent == 0 ? .secondary : .primary))
             }
-        } else if let percent = window.usedPercent {
-            Text("\(percent, specifier: "%.0f")%")
-                .font(.system(size: 11, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(percent > 0 ? .primary : .secondary)
         } else {
             Text("—")
                 .font(.system(size: 11))
