@@ -202,6 +202,10 @@ public enum UsageParser {
                 groupLabel = String(groupLabel.dropLast(suffix.count))
                 break
             }
+            // Antigravity's CLI still labels the third-party bucket "Claude and GPT models" after dropping GPT.
+            if groupLabel == "Claude and GPT" || groupLabel == "Claude & GPT" {
+                groupLabel = "Claude"
+            }
             let ordered = group.buckets.filter { $0.window == "5h" } + group.buckets.filter { $0.window != "5h" }
             for bucket in ordered {
                 let windowLabel: String

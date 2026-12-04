@@ -170,7 +170,7 @@ private func sha256Hex(_ string: String) -> String {
       ]}
     ]}}}
     """#.utf8))
-    #expect(windows.map(\.id) == ["Gemini · 5 hours", "Gemini · Week", "Claude and GPT · 5 hours", "Claude and GPT · Week"])
+    #expect(windows.map(\.id) == ["Gemini · 5 hours", "Gemini · Week", "Claude · 5 hours", "Claude · Week"])
     #expect(abs((windows[0].usedPercent ?? -1) - 1.5) < 0.001)
     #expect(abs((windows[1].usedPercent ?? -1) - 3.0) < 0.001)
     #expect(abs((windows[2].usedPercent ?? -1) - 40.0) < 0.001)

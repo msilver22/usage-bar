@@ -504,8 +504,6 @@ private struct ProviderSectionView: View {
         if window.id == "5 hours" { return "5h" }
         if !paired { return window.id }
         return window.id
-            .replacingOccurrences(of: "Claude and GPT · 5 hours", with: "Claude/GPT 5h")
-            .replacingOccurrences(of: "Claude and GPT · Week", with: "Claude/GPT Wk")
             .replacingOccurrences(of: " · 5 hours", with: " 5h")
             .replacingOccurrences(of: " · Week", with: " Wk")
     }
